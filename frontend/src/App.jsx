@@ -21,21 +21,37 @@ function App() {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('HIGH');
   const [authenticated, setAuthenticated] = useState(false);
-  const [authMode, setAuthMode] = useState('login');
-  const [authEmail, setAuthEmail] = useState('demo@mergency.io');
-  const [authPassword, setAuthPassword] = useState('mergency-demo');
+  const [authMode, setAuthMode] = useState(window.location.pathname === '/signup' ? 'signup' : 'login');
+  const [authEmail, setAuthEmail] = useState(window.location.pathname === '/signup' ? '' : 'demo@mergency.io');
+  const [authPassword, setAuthPassword] = useState(window.location.pathname === '/signup' ? '' : 'mergency-demo');
   const [authName, setAuthName] = useState('');
   const [authError, setAuthError] = useState('');
 
   useEffect(() => { if (toast) { const timeout = setTimeout(() => setToast(false), 3800); return () => clearTimeout(timeout); } }, [toast]);
+  useEffect(() => {
+    const syncAuthMode = () => setAuthMode(window.location.pathname === '/signup' ? 'signup' : 'login');
+    window.addEventListener('popstate', syncAuthMode);
+    return () => window.removeEventListener('popstate', syncAuthMode);
+  }, []);
   const navigate = (next) => { setView(next); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const declareIncident = (event) => { event.preventDefault(); if (!title.trim()) return; setIncidents([{ id: `INC-${2049 + incidents.length - 4}`, title, priority, status: 'New', units: '0 units', elapsed: '00:00', description: 'Awaiting triage / command channel' }, ...incidents]); setTitle(''); setModalOpen(false); setToast(true); };
   const submitAuth = async (event) => {
     event.preventDefault();
     setAuthError('');
     if (authMode === 'signup') {
-      if (!authName.trim() || !authEmail.trim() || !authPassword.trim()) { setAuthError('Complete all fields to request access.'); return; }
-      setAuthError('Access request received. An administrator will review your operator profile.');
+      if (!authName.trim() || !authEmail.trim() || !authPassword.trim()) { setAuthError('Complete all fields to create your account.'); return; }
+      try {
+        const response = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: authName, email: authEmail, password: authPassword })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || 'Unable to create your account.');
+        setAuthError(result.message);
+      } catch (error) {
+        setAuthError(error instanceof Error ? error.message : 'Unable to reach the registration service.');
+      }
       return;
     }
     try {
@@ -43,13 +59,14 @@ function App() {
       if (!response.ok) throw new Error('invalid');
       const token = await response.json();
       sessionStorage.setItem('mergency_token', token.accessToken);
+      window.history.replaceState({}, '', '/');
       setAuthenticated(true);
     } catch {
       if (authEmail === 'demo@mergency.io' && authPassword === 'mergency-demo') setAuthenticated(true);
       else setAuthError('Access denied. Check your operator credentials.');
     }
   };
-  if (!authenticated) return <AuthScreen mode={authMode} setMode={(mode) => { setAuthMode(mode); setAuthError(''); }} email={authEmail} setEmail={setAuthEmail} password={authPassword} setPassword={setAuthPassword} name={authName} setName={setAuthName} error={authError} onSubmit={submitAuth} />;
+  if (!authenticated) return <AuthScreen mode={authMode} setMode={(mode) => { setAuthMode(mode); setAuthError(''); setAuthEmail(mode === 'signup' ? '' : 'demo@mergency.io'); setAuthPassword(mode === 'signup' ? '' : 'mergency-demo'); setAuthName(''); window.history.pushState({}, '', mode === 'signup' ? '/signup' : '/'); }} email={authEmail} setEmail={setAuthEmail} password={authPassword} setPassword={setAuthPassword} name={authName} setName={setAuthName} error={authError} onSubmit={submitAuth} />;
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'mobile-open' : ''}`}>
       <div className="brand-lockup"><div className="brand-mark"><span /><span /><span /></div><div><strong>mergency</strong><small>response fabric</small></div></div>
@@ -68,7 +85,46 @@ function App() {
   </div>;
 }
 function NavButton({ icon, text, active, onClick, count, urgent, online }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}><span className="nav-icon">{icon}</span>{text}{count && <span className={`nav-count ${urgent ? 'urgent' : ''}`}>{count}</span>}{online && <span className="status-dot" />}</button>; }
-function AuthScreen({ mode, setMode, email, setEmail, password, setPassword, name, setName, error, onSubmit }) { const isSignup = mode === 'signup'; return <main className="auth-shell"><section className="auth-story"><div className="auth-brand"><div className="brand-mark"><span /><span /><span /></div><strong>mergency</strong></div><div className="auth-story-copy"><p className="eyebrow">INCIDENT RESPONSE / RESOURCE ALLOCATION</p><h1>When the moment moves fast, <em>coordination</em> moves faster.</h1><p>One operational fabric for the people who keep communities moving through the unexpected.</p></div><div className="auth-story-foot"><span><span className="pulse-dot" /> production mesh / live</span><span>v1.0.0</span></div></section><section className="auth-panel"><div className="auth-panel-top"><span className="auth-kicker">SECURE COMMAND ACCESS</span><span className="auth-lock"><ShieldCheck size={15} /> JWT protected</span></div><div className="auth-form-wrap"><div className="auth-heading"><p className="eyebrow">{isSignup ? 'REQUEST OPERATOR ACCESS' : 'WELCOME BACK, COMMAND'}</p><h2>{isSignup ? 'Join the response fabric.' : 'Sign in to command.'}</h2><p>{isSignup ? 'Tell us who you are. Access is reviewed by an operations administrator.' : 'Your active incidents are waiting.'}</p></div><form className="auth-form" onSubmit={onSubmit}>{isSignup && <label>Full name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" autoComplete="name" /></label>}<label>Operator email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="operator@mergency.io" autoComplete="email" /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete={isSignup ? 'new-password' : 'current-password'} /></label>{!isSignup && <div className="auth-options"><label className="remember"><input type="checkbox" /> <span>Remember this device</span></label><button type="button">Forgot password?</button></div>}{error && <p className={`auth-message ${isSignup && error.startsWith('Access') ? 'success' : ''}`}>{error}</p>}<button className="primary-button auth-submit">{isSignup ? 'Request access' : 'Enter command center'} <ArrowUpRight size={16} /></button></form><div className="auth-switch">{isSignup ? 'Already have access?' : 'New to the response network?'} <button onClick={() => setMode(isSignup ? 'login' : 'signup')}>{isSignup ? 'Sign in' : 'Create operator profile'}</button></div><p className="auth-demo">Demo access: <b>demo@mergency.io</b> / <b>mergency-demo</b></p></div><div className="auth-panel-foot"><span><KeyRound size={13} /> End-to-end access control</span><span>Need help? Contact ops</span></div></section></main>; }
+function AuthScreen({ mode, setMode, email, setEmail, password, setPassword, name, setName, error, onSubmit }) {
+  const isSignup = mode === 'signup';
+  const successfulSignup = isSignup && error.startsWith('Account created successfully');
+
+  return <main className="auth-shell">
+    <section className="auth-story">
+      <div className="auth-brand"><div className="brand-mark"><span /><span /><span /></div><strong>mergency</strong></div>
+      <div className="auth-story-copy">
+        <p className="eyebrow">INCIDENT RESPONSE / RESOURCE ALLOCATION</p>
+        <h1>When the moment moves fast, <em>coordination</em> moves faster.</h1>
+        <p>One operational fabric for the people who keep communities moving through the unexpected.</p>
+      </div>
+      <div className="auth-story-foot"><span><span className="pulse-dot" /> production mesh / live</span><span>v1.0.0</span></div>
+    </section>
+    <section className="auth-panel">
+      <div className="auth-panel-top">
+        <span className="auth-kicker">SECURE COMMAND ACCESS</span>
+        <span className="auth-lock"><ShieldCheck size={15} /> JWT protected</span>
+      </div>
+      <div className="auth-form-wrap">
+        <div className="auth-heading">
+          <p className="eyebrow">{isSignup ? 'CREATE OPERATOR ACCOUNT' : 'WELCOME BACK, COMMAND'}</p>
+          <h2>{isSignup ? 'Join the response fabric.' : 'Sign in to command.'}</h2>
+          <p>{isSignup ? 'Create your operator account to access the response network.' : 'Your active incidents are waiting.'}</p>
+        </div>
+        <form className="auth-form" onSubmit={onSubmit}>
+          {isSignup && <label>Full name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" autoComplete="name" /></label>}
+          <label>Operator email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="operator@mergency.io" autoComplete="email" /></label>
+          <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete={isSignup ? 'new-password' : 'current-password'} /></label>
+          {!isSignup && <div className="auth-options"><label className="remember"><input type="checkbox" /> <span>Remember this device</span></label><button type="button">Forgot password?</button></div>}
+          {error && <p className={`auth-message ${successfulSignup ? 'success' : ''}`}>{error}</p>}
+          <button className="primary-button auth-submit">{isSignup ? 'Create account' : 'Enter command center'} <ArrowUpRight size={16} /></button>
+        </form>
+        <div className="auth-switch">{isSignup ? 'Already have an account?' : 'New to the response network?'} <button onClick={() => setMode(isSignup ? 'login' : 'signup')}>{isSignup ? 'Sign in' : 'Create operator profile'}</button></div>
+        <p className="auth-demo">Demo access: <b>demo@mergency.io</b> / <b>mergency-demo</b></p>
+      </div>
+      <div className="auth-panel-foot"><span><KeyRound size={13} /> End-to-end access control</span><span>Need help? Contact ops</span></div>
+    </section>
+  </main>;
+}
 function Overview({ incidents, navigate, openModal }) { return <section className="view view-active"><div className="page-heading"><div><p className="eyebrow">WEDNESDAY / 23 SEP 2026 / 14:32 UTC</p><h1>Good afternoon, Commander<span>.</span></h1><p className="lede">Four incidents need coordination. Your response network is holding steady.</p></div><button className="primary-button" onClick={openModal}><Plus size={17} /> Declare incident</button></div><div className="metric-grid"><Metric icon={<Siren />} label="Active incidents" value="04" foot="↓ 12% from last 24h" trend="down" /><Metric icon={<Boxes />} label="Units deployed" value="27" suffix="/ 41" foot="↑ 4 since 12:00" trend="up" /><Metric icon={<Clock3 />} label="Avg. response time" value="08:42" suffix=" min" foot="↓ 18 sec better than target" trend="up" /><Metric icon={<CheckCircle2 />} label="Services healthy" value="12" suffix="/ 12" foot="zero degradation" trend="healthy" /></div><div className="content-grid"><section className="panel"><PanelHeader eyebrow="LIVE QUEUE" title="Priority incidents" action="View all" onClick={() => navigate('incidents')} /><IncidentList incidents={incidents.slice(0, 4)} /></section><StatusPanel navigate={navigate} /></div><div className="lower-grid"><ActivityPanel /><ArchitecturePanel /></div></section>; }
 function Metric({ icon, label, value, suffix, foot, trend }) { return <article className="metric-card"><div className="metric-top"><span className="metric-label">{label}</span><span className="metric-icon">{icon}</span></div><strong>{value}<small>{suffix}</small></strong><div className="metric-foot"><span className={trend}>{foot}</span><span className={`metric-spark spark-${trend}`} /></div></article>; }
 function PanelHeader({ eyebrow, title, action, onClick }) { return <div className="panel-header"><div><p className="eyebrow">{eyebrow}</p><h2>{title}</h2></div>{action ? <button className="text-button" onClick={onClick}>{action} <ArrowUpRight size={14} /></button> : null}</div>; }

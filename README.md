@@ -30,3 +30,12 @@ npm run dev
 ```
 
 Demo credentials: `demo@mergency.io` / `mergency-demo`.
+
+New operator accounts can be created at `http://localhost:5173/signup`. The auth service stores registrations as active accounts in the `mergency_auth` PostgreSQL database, so they can sign in immediately.
+
+Before starting the backend services, configure `DB_PASSWORD` and `JWT_SECRET` in each terminal. Use the same `JWT_SECRET` value for the auth service and API gateway; it must be at least 32 bytes long.
+
+```powershell
+$env:DB_PASSWORD = "<your PostgreSQL password>"
+$env:JWT_SECRET = "<your 32+ character signing secret>"
+```
